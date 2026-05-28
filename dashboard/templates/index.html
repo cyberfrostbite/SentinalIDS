@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelIDS — Intrusion Detection Dashboard</title>
+  <meta name="description" content="SentinelIDS real-time SOC dashboard — monitor network intrusions, ML anomalies, and attack distributions live." />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+  <style>
+    /* =====================================================================
+       DESIGN TOKENS
+    ===================================================================== */
+    :root {
+      --bg:           #0a0e1a;
+      --surface:      #0f1624;
+      --surface-2:    #131d2e;
+      --border:       #1e2d45;
+      --border-light: #253650;
+      --text:         #e2e8f0;
+      --text-muted:   #64748b;
+      --text-dim:     #94a3b8;
+
+      --green:   #22c55e;
+      --blue:    #3b82f6;
+      --red:     #ef4444;
+      --orange:  #f97316;
+      --yellow:  #eab308;
+      --purple:  #a855f7;
+      --cyan:    #06b6d4;
+
+      --port-scan:    #ef4444;
+      --syn-flood:    #f97316;
+      --ssh-brute:    #eab308;
+      --arp-spoof:    #a855f7;
+      --ml-anomaly:   #06b6d4;
+
+      --radius:   10px;
+      --radius-lg: 16px;
+      --glow-green: 0 0 20px rgba(34,197,94,0.25);
+      --glow-blue:  0 0 20px rgba(59,130,246,0.25);
+      --glow-red:   0 0 20px rgba(239,68,68,0.25);
+    }
+
+    /* =====================================================================
+       RESET & BASE
+    ===================================================================== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { font-size: 14px; scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      min-height: 100vh;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    /* =====================================================================
+       SCROLLBAR
+    ===================================================================== */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--surface); }
+    ::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #2d4a6e; }
+
+    /* =====================================================================
+       LAYOUT
+    ===================================================================== */
+    .wrapper {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 0 24px 40px;
+    }
+
+    /* =====================================================================
+       HEADER
+    ===================================================================== */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 0 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .header-logo {
+      font-size: 1.6rem;
+    }
+
+    .header-title {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .header-subtitle {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .live-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(34,197,94,0.08);
+      border: 1px solid rgba(34,197,94,0.25);
+      border-radius: 100px;
+      padding: 6px 14px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--green);
+      letter-spacing: 0.05em;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--green);
+      border-radius: 50%;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,197,94,0.6); }
+      50%       { opacity: 0.7; box-shadow: 0 0 0 6px rgba(34,197,94,0); }
+    }
+
+    /* =====================================================================
+       STAT CARDS
+    ===================================================================== */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.25s, transform 0.2s;
+    }
+
+    .stat-card:hover {
+      border-color: var(--border-light);
+      transform: translateY(-2px);
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+    }
+
+    .stat-card.green::before { background: radial-gradient(ellipse at top left, rgba(34,197,94,0.07) 0%, transparent 70%); }
+    .stat-card.blue::before  { background: radial-gradient(ellipse at top left, rgba(59,130,246,0.07) 0%, transparent 70%); }
+    .stat-card.red::before   { background: radial-gradient(ellipse at top left, rgba(239,68,68,0.07) 0%, transparent 70%); }
+    .stat-card.yellow::before{ background: radial-gradient(ellipse at top left, rgba(234,179,8,0.07) 0%, transparent 70%); }
+
+    .stat-card:hover::before { opacity: 1; }
+
+    .stat-icon {
+      font-size: 1.4rem;
+      margin-bottom: 10px;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .stat-value {
+      font-size: 2.1rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      line-height: 1;
+      transition: color 0.3s;
+    }
+
+    .stat-card.green .stat-value { color: var(--green); }
+    .stat-card.blue  .stat-value { color: var(--blue); }
+    .stat-card.red   .stat-value { color: var(--red); }
+    .stat-card.yellow .stat-value { color: var(--yellow); }
+
+    .stat-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+
+    /* =====================================================================
+       MIDDLE ROW — 3 PANELS
+    ===================================================================== */
+    .mid-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      transition: border-color 0.25s;
+    }
+
+    .panel:hover { border-color: var(--border-light); }
+
+    .panel-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-title-icon { font-size: 0.9rem; }
+
+    /* ML Status Panel */
+    .ml-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(6,182,212,0.1);
+      border: 1px solid rgba(6,182,212,0.3);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--cyan);
+      margin-bottom: 14px;
+    }
+
+    .ml-badge-dot {
+      width: 6px;
+      height: 6px;
+      background: var(--cyan);
+      border-radius: 50%;
+    }
+
+    .ml-badge.untrained {
+      background: rgba(100,116,139,0.1);
+      border-color: rgba(100,116,139,0.3);
+      color: var(--text-muted);
+    }
+
+    .ml-badge.untrained .ml-badge-dot {
+      background: var(--text-muted);
+    }
+
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .progress-bar-wrap {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 100px;
+      height: 8px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      border-radius: 100px;
+      background: linear-gradient(90deg, #0891b2, #06b6d4, #67e8f9);
+      transition: width 1s ease;
+      min-width: 2px;
+    }
+
+    .ml-meta {
+      font-size: 0.76rem;
+      color: var(--text-dim);
+      line-height: 1.7;
+    }
+
+    .ml-meta span {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--cyan);
+    }
+
+    /* Top IPs Panel */
+    .ip-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+
+    .ip-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .ip-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .ip-addr {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .ip-rank {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 7px;
+    }
+
+    .ip-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--red);
+      font-weight: 600;
+    }
+
+    .ip-fill-bar {
+      background: var(--surface-2);
+      border-radius: 100px;
+      height: 5px;
+      overflow: hidden;
+    }
+
+    .ip-fill-inner {
+      height: 100%;
+      border-radius: 100px;
+      background: linear-gradient(90deg, #7f1d1d, #ef4444);
+      transition: width 0.8s ease;
+    }
+
+    /* Chart Panel */
+    .chart-wrap {
+      position: relative;
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* =====================================================================
+       BOTTOM ROW — ALERT TABLES
+    ===================================================================== */
+    .alert-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .alert-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      max-height: 420px;
+      overflow: hidden;
+      transition: border-color 0.25s;
+    }
+
+    .alert-panel:hover { border-color: var(--border-light); }
+
+    .alert-panel-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .alert-panel-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .alert-count-badge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      border-radius: 100px;
+      padding: 2px 9px;
+    }
+
+    .alert-table-wrap {
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .alert-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .alert-table th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-2);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 8px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .alert-table td {
+      padding: 9px 14px;
+      vertical-align: top;
+      border-bottom: 1px solid rgba(30,45,69,0.5);
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .alert-table tr:last-child td { border-bottom: none; }
+
+    .alert-table tr {
+      transition: background 0.15s;
+    }
+
+    .alert-table tr:hover td {
+      background: rgba(255,255,255,0.02);
+      color: var(--text);
+    }
+
+    /* Type badges */
+    .type-badge {
+      display: inline-block;
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      border-radius: 4px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .badge-PORT_SCAN    { background: rgba(239,68,68,0.15);  color: var(--port-scan); }
+    .badge-SYN_FLOOD    { background: rgba(249,115,22,0.15); color: var(--syn-flood); }
+    .badge-SSH_BRUTE_FORCE { background: rgba(234,179,8,0.15);  color: var(--ssh-brute); }
+    .badge-ARP_SPOOF    { background: rgba(168,85,247,0.15); color: var(--arp-spoof); }
+    .badge-ML_ANOMALY   { background: rgba(6,182,212,0.15);  color: var(--ml-anomaly); }
+    .badge-UNKNOWN      { background: rgba(100,116,139,0.15); color: var(--text-muted); }
+
+    .ip-mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .detail-text {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+      max-width: 260px;
+      word-break: break-word;
+    }
+
+    .ts-text {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* Empty placeholder */
+    .placeholder-row td {
+      text-align: center;
+      padding: 32px 14px;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .placeholder-row td .placeholder-icon { font-size: 1.8rem; margin-bottom: 6px; display: block; }
+
+    /* =====================================================================
+       ANIMATIONS
+    ===================================================================== */
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .anim-in { animation: fadeSlideIn 0.3s ease forwards; }
+
+    @keyframes countUp {
+      from { opacity: 0.4; }
+      to   { opacity: 1; }
+    }
+
+    .stat-value.updated { animation: countUp 0.35s ease; }
+
+    /* =====================================================================
+       RESPONSIVE
+    ===================================================================== */
+    @media (max-width: 1100px) {
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+      .mid-grid  { grid-template-columns: 1fr 1fr; }
+      .mid-grid .panel:last-child { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 720px) {
+      .stat-grid  { grid-template-columns: 1fr 1fr; }
+      .mid-grid   { grid-template-columns: 1fr; }
+      .alert-grid { grid-template-columns: 1fr; }
+      .header { flex-direction: column; align-items: flex-start; gap: 12px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- ===================================================================
+       HEADER
+  =================================================================== -->
+  <header class="header" id="main-header">
+    <div class="header-left">
+      <span class="header-logo">🛡</span>
+      <div>
+        <div class="header-title">SentinelIDS — Intrusion Detection Dashboard</div>
+        <div class="header-subtitle">Real-time network security monitoring &amp; ML anomaly detection</div>
+      </div>
+    </div>
+    <div class="live-badge" id="live-badge">
+      <span class="pulse-dot"></span>
+      ● LIVE
+    </div>
+  </header>
+
+  <!-- ===================================================================
+       ROW 1 — STAT CARDS
+  =================================================================== -->
+  <section class="stat-grid" aria-label="Statistics overview">
+
+    <div class="stat-card green" id="card-alerts-today">
+      <div class="stat-icon">🚨</div>
+      <div class="stat-label">Alerts Today</div>
+      <div class="stat-value" id="stat-alerts-today">—</div>
+      <div class="stat-sub">intrusion events detected</div>
+    </div>
+
+    <div class="stat-card blue" id="card-packets">
+      <div class="stat-icon">📡</div>
+      <div class="stat-label">Packets Processed</div>
+      <div class="stat-value" id="stat-packets">—</div>
+      <div class="stat-sub">since session start</div>
+    </div>
+
+    <div class="stat-card red" id="card-ml">
+      <div class="stat-icon">🤖</div>
+      <div class="stat-label">ML Anomalies</div>
+      <div class="stat-value" id="stat-ml">—</div>
+      <div class="stat-sub">IsolationForest detections</div>
+    </div>
+
+    <div class="stat-card yellow" id="card-rule">
+      <div class="stat-icon">📋</div>
+      <div class="stat-label">Rule-Based Alerts</div>
+      <div class="stat-value" id="stat-rule">—</div>
+      <div class="stat-sub">deterministic detections</div>
+    </div>
+
+  </section>
+
+  <!-- ===================================================================
+       ROW 2 — ML STATUS | TOP IPs | ATTACK DISTRIBUTION
+  =================================================================== -->
+  <section class="mid-grid" aria-label="Analysis panels">
+
+    <!-- ML Model Status -->
+    <div class="panel" id="panel-ml-status">
+      <div class="panel-title">
+        <span class="panel-title-icon">🧠</span>
+        ML Model Status
+      </div>
+      <div class="ml-badge untrained" id="ml-status-badge">
+        <span class="ml-badge-dot"></span>
+        <span id="ml-status-label">Not Trained</span>
+      </div>
+      <div class="progress-label">
+        <span>Training samples</span>
+        <span id="ml-pct-label">0%</span>
+      </div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="ml-progress-bar" style="width:0%"></div>
+      </div>
+      <div class="ml-meta" id="ml-meta">
+        Algorithm: <span>IsolationForest</span><br>
+        Contamination: <span>0.005</span> | Estimators: <span>100</span><br>
+        Samples collected: <span id="ml-samples">0</span> / 200,000<br>
+        Status: <span id="ml-status-text">Collecting baseline traffic…</span>
+      </div>
+    </div>
+
+    <!-- Top 5 Attacking IPs -->
+    <div class="panel" id="panel-top-ips">
+      <div class="panel-title">
+        <span class="panel-title-icon">🎯</span>
+        Top 5 Attacking IPs
+      </div>
+      <ul class="ip-list" id="top-ip-list">
+        <li style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:24px 0;">
+          No attackers detected yet.
+        </li>
+      </ul>
+    </div>
+
+    <!-- Attack Distribution -->
+    <div class="panel" id="panel-chart">
+      <div class="panel-title">
+        <span class="panel-title-icon">📊</span>
+        Attack Distribution
+      </div>
+      <div class="chart-wrap">
+        <canvas id="attack-chart" aria-label="Attack type doughnut chart"></canvas>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ===================================================================
+       ROW 3 — ALERT TABLES
+  =================================================================== -->
+  <section class="alert-grid" aria-label="Alert logs">
+
+    <!-- Rule-Based Alerts -->
+    <div class="alert-panel" id="panel-rule-alerts">
+      <div class="alert-panel-header">
+        <div class="alert-panel-title">
+          <span>📋</span>
+          Rule-Based Alerts
+        </div>
+        <span class="alert-count-badge" id="rule-count-badge">0</span>
+      </div>
+      <div class="alert-table-wrap" id="rule-table-wrap">
+        <table class="alert-table" id="rule-alert-table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Source IP</th>
+              <th>Details</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="rule-alert-tbody">
+            <tr class="placeholder-row">
+              <td colspan="4">
+                <span class="placeholder-icon">🔍</span>
+                Monitoring traffic…
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ML Anomaly Alerts -->
+    <div class="alert-panel" id="panel-ml-alerts">
+      <div class="alert-panel-header">
+        <div class="alert-panel-title">
+          <span>🤖</span>
+          ML Anomaly Alerts
+        </div>
+        <span class="alert-count-badge" id="ml-count-badge">0</span>
+      </div>
+      <div class="alert-table-wrap" id="ml-table-wrap">
+        <table class="alert-table" id="ml-alert-table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Source IP</th>
+              <th>Details</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="ml-alert-tbody">
+            <tr class="placeholder-row">
+              <td colspan="4">
+                <span class="placeholder-icon">🧠</span>
+                Monitoring traffic…
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </section>
+
+</div><!-- /wrapper -->
+
+<!-- =====================================================================
+     JAVASCRIPT
+===================================================================== -->
+<script>
+  'use strict';
+
+  // -----------------------------------------------------------------------
+  // Chart.js setup
+  // -----------------------------------------------------------------------
+  const TYPE_COLORS = {
+    PORT_SCAN:       '#ef4444',
+    SYN_FLOOD:       '#f97316',
+    SSH_BRUTE_FORCE: '#eab308',
+    ARP_SPOOF:       '#a855f7',
+    ML_ANOMALY:      '#06b6d4',
+  };
+
+  let attackChart = null;
+
+  function initChart() {
+    const ctx = document.getElementById('attack-chart').getContext('2d');
+    attackChart = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: Object.keys(TYPE_COLORS),
+        datasets: [{
+          data: [0, 0, 0, 0, 0],
+          backgroundColor: Object.values(TYPE_COLORS).map(c => c + '33'),
+          borderColor:      Object.values(TYPE_COLORS),
+          borderWidth: 2,
+          hoverBackgroundColor: Object.values(TYPE_COLORS).map(c => c + '66'),
+          hoverBorderWidth: 3,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '68%',
+        animation: { duration: 600, easing: 'easeInOutQuart' },
+        plugins: {
+          legend: {
+            display: true,
+            position: 'right',
+            labels: {
+              color: '#94a3b8',
+              font: { family: 'Inter', size: 10 },
+              boxWidth: 10,
+              padding: 10,
+              usePointStyle: true,
+              pointStyleWidth: 8,
+            }
+          },
+          tooltip: {
+            backgroundColor: '#0f1624',
+            borderColor: '#1e2d45',
+            borderWidth: 1,
+            titleColor: '#e2e8f0',
+            bodyColor: '#94a3b8',
+            padding: 10,
+            callbacks: {
+              label: (ctx) => ` ${ctx.label}: ${ctx.raw} alert${ctx.raw !== 1 ? 's' : ''}`
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // -----------------------------------------------------------------------
+  // Helper: format number with commas
+  // -----------------------------------------------------------------------
+  function fmt(n) {
+    if (n === undefined || n === null) return '—';
+    return Number(n).toLocaleString();
+  }
+
+  // -----------------------------------------------------------------------
+  // Helper: animated counter update
+  // -----------------------------------------------------------------------
+  function setStatValue(id, val) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const newText = fmt(val);
+    if (el.textContent !== newText) {
+      el.textContent = newText;
+      el.classList.remove('updated');
+      void el.offsetWidth; // reflow
+      el.classList.add('updated');
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Helper: badge HTML
+  // -----------------------------------------------------------------------
+  function badgeHtml(type) {
+    const cls = 'badge-' + (type || 'UNKNOWN').replace(/[^A-Z_]/g, '');
+    const known = Object.keys(TYPE_COLORS);
+    const safeCls = known.includes(type) ? 'badge-' + type : 'badge-UNKNOWN';
+    return `<span class="type-badge ${safeCls}">${type || 'UNKNOWN'}</span>`;
+  }
+
+  // -----------------------------------------------------------------------
+  // Helper: short timestamp
+  // -----------------------------------------------------------------------
+  function shortTs(ts) {
+    if (!ts) return '—';
+    // ts format: "YYYY-MM-DD HH:MM:SS UTC"
+    const parts = ts.split(' ');
+    return parts.length >= 2 ? parts[1] : ts;
+  }
+
+  // -----------------------------------------------------------------------
+  // Render alert table rows
+  // -----------------------------------------------------------------------
+  const _tableState = {};
+
+  function renderAlerts(tbodyId, wrapId, countBadgeId, alerts) {
+    const tbody = document.getElementById(tbodyId);
+    const wrap  = document.getElementById(wrapId);
+    const badge = document.getElementById(countBadgeId);
+    if (!tbody) return;
+
+    if (!alerts || alerts.length === 0) {
+      if (_tableState[tbodyId] === 'empty') return;
+      _tableState[tbodyId] = 'empty';
+      tbody.innerHTML = `
+        <tr class="placeholder-row">
+          <td colspan="4">
+            <span class="placeholder-icon">🔍</span>
+            Monitoring traffic…
+          </td>
+        </tr>`;
+      if (badge) badge.textContent = '0';
+      return;
+    }
+
+    if (badge) badge.textContent = alerts.length;
+
+    const stateHash = alerts.length + '-' + (alerts[0] ? alerts[0].id : '');
+    if (_tableState[tbodyId] === stateHash) return;
+    _tableState[tbodyId] = stateHash;
+
+    const prevScroll = wrap ? wrap.scrollTop : 0;
+    const atBottom   = wrap ? (wrap.scrollHeight - wrap.clientHeight - prevScroll < 40) : true;
+
+    tbody.innerHTML = alerts.map((a, i) => `
+      <tr class="anim-in" style="animation-delay:${Math.min(i * 0.03, 0.3)}s">
+        <td>${badgeHtml(a.attack_type)}</td>
+        <td><span class="ip-mono">${escHtml(a.src_ip)}</span></td>
+        <td><span class="detail-text">${escHtml(a.details)}</span></td>
+        <td><span class="ts-text">${shortTs(a.timestamp)}</span></td>
+      </tr>`).join('');
+
+    if (wrap && atBottom) {
+      wrap.scrollTop = wrap.scrollHeight;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Simple HTML escaping
+  // -----------------------------------------------------------------------
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // -----------------------------------------------------------------------
+  // Update ML Status panel
+  // -----------------------------------------------------------------------
+  function updateMLStatus(mlStatus) {
+    if (!mlStatus) return;
+    const badge   = document.getElementById('ml-status-badge');
+    const label   = document.getElementById('ml-status-label');
+    const pctLbl  = document.getElementById('ml-pct-label');
+    const bar     = document.getElementById('ml-progress-bar');
+    const samples = document.getElementById('ml-samples');
+    const status  = document.getElementById('ml-status-text');
+
+    const pct     = Math.min(mlStatus.pct || 0, 100);
+    const trained = mlStatus.trained || false;
+    const samps   = mlStatus.samples || 0;
+
+    if (pctLbl) pctLbl.textContent = pct.toFixed(1) + '%';
+    if (bar)    bar.style.width    = pct + '%';
+    if (samples) samples.textContent = fmt(samps);
+
+    if (badge && label) {
+      if (trained) {
+        badge.className = 'ml-badge';
+        label.textContent = 'Trained & Active';
+      } else if (pct >= 50) {
+        badge.className = 'ml-badge';
+        badge.style.background = 'rgba(234,179,8,0.1)';
+        badge.style.borderColor = 'rgba(234,179,8,0.3)';
+        badge.style.color = '#eab308';
+        label.textContent = 'Training in Progress';
+      } else {
+        badge.className = 'ml-badge untrained';
+        badge.style = '';
+        label.textContent = 'Not Trained';
+      }
+    }
+
+    if (status) {
+      if (trained) {
+        status.textContent = 'Active — anomaly scoring enabled';
+        status.style.color = 'var(--cyan)';
+      } else {
+        status.textContent = `Collecting baseline (${fmt(samps)} / 200,000 samples)`;
+        status.style.color = '';
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Update Top IPs panel
+  // -----------------------------------------------------------------------
+  function updateTopIPs(topIps) {
+    const list = document.getElementById('top-ip-list');
+    if (!list) return;
+    if (!topIps || topIps.length === 0) {
+      list.innerHTML = `<li style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:24px 0;">No attackers detected yet.</li>`;
+      return;
+    }
+    list.innerHTML = topIps.map((item, idx) => `
+      <li class="ip-item">
+        <div class="ip-item-top">
+          <span class="ip-addr">${escHtml(item.ip)}</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="ip-count">${fmt(item.count)} alerts</span>
+            <span class="ip-rank">#${idx + 1}</span>
+          </div>
+        </div>
+        <div class="ip-fill-bar">
+          <div class="ip-fill-inner" style="width:${item.pct || 0}%"></div>
+        </div>
+      </li>`).join('');
+  }
+
+  // -----------------------------------------------------------------------
+  // Update Chart
+  // -----------------------------------------------------------------------
+  function updateChart(typeCounts) {
+    if (!attackChart || !typeCounts) return;
+    const keys = Object.keys(TYPE_COLORS);
+    attackChart.data.datasets[0].data = keys.map(k => typeCounts[k] || 0);
+    attackChart.update('active');
+  }
+
+  // -----------------------------------------------------------------------
+  // POLL /api/ping — every 2s
+  // -----------------------------------------------------------------------
+  async function pollPing() {
+    try {
+      const res  = await fetch('/api/ping');
+      const data = await res.json();
+      setStatValue('stat-packets', data.packets);
+    } catch (e) { /* network hiccup — silently ignore */ }
+  }
+
+  // -----------------------------------------------------------------------
+  // POLL /api/alerts + /api/stats — every 3s
+  // -----------------------------------------------------------------------
+  async function pollData() {
+    try {
+      const [alertRes, statsRes] = await Promise.all([
+        fetch('/api/alerts'),
+        fetch('/api/stats'),
+      ]);
+      const alerts = await alertRes.json();
+      const stats  = await statsRes.json();
+
+      // Split alerts into rule-based and ML
+      const ruleAlerts = alerts.filter(a => !a.is_ml);
+      const mlAlerts   = alerts.filter(a =>  a.is_ml);
+
+      renderAlerts('rule-alert-tbody', 'rule-table-wrap', 'rule-count-badge', ruleAlerts);
+      renderAlerts('ml-alert-tbody',   'ml-table-wrap',   'ml-count-badge',   mlAlerts);
+
+      // Stat cards
+      setStatValue('stat-alerts-today', stats.total_today);
+      setStatValue('stat-ml',           stats.ml_count);
+      setStatValue('stat-rule',         stats.rule_count);
+
+      // ML status
+      updateMLStatus(stats.ml_status);
+
+      // Top IPs
+      updateTopIPs(stats.top_ips);
+
+      // Chart
+      updateChart(stats.type_counts);
+
+    } catch (e) { /* silently ignore */ }
+  }
+
+  // -----------------------------------------------------------------------
+  // Bootstrap
+  // -----------------------------------------------------------------------
+  document.addEventListener('DOMContentLoaded', () => {
+    initChart();
+    pollPing();
+    pollData();
+    setInterval(pollPing,  2000);
+    setInterval(pollData,  3000);
+  });
+</script>
+</body>
+</html>

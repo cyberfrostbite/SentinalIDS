@@ -1,0 +1,6 @@
+sentinelids.db
+sentinelids.log
+sentinelids_model.pkl
+__pycache__/
+*.pyc
+.env
