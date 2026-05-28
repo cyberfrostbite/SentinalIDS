@@ -13,19 +13,6 @@ A real-time, Python-based network intrusion detection system that monitors live 
 
 ---
 
-## 📸 Screenshots
-
-### Live Dashboard
-![Dashboard](docs/dashboard.png)
-
-### Rule-Based Alert Table
-![Alerts](docs/alerts.png)
-
-### ML Anomaly Detection
-![ML](docs/ml_anomaly.png)
-
----
-
 ## ✨ Features
 
 - **Real-time packet capture** via Scapy on any network interface
